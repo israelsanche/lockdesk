@@ -109,7 +109,7 @@ def main():
     tnx_meta, tnx = daily_series("^TNX")
     scale = 0.1 if max(tnx.values()) > 20 else 1.0           # older feed quoted yield x 10
     tnx = {d: v * scale for d, v in tnx.items()}
-    _, mbb = daily_series("MBB")
+    mbb_meta, mbb = daily_series("MBB")
     _, vmbs = daily_series("VMBS")
     tnx_id = intraday("^TNX", scale)
     mbb_id = intraday("MBB")
@@ -129,6 +129,7 @@ def main():
     data = {
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "lastMarketDay": days[-1],
+        "quoteTime": datetime.fromtimestamp(max(tnx_meta.get("regularMarketTime", 0), mbb_meta.get("regularMarketTime", 0)), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "delayNote": "Quotes come from free feeds and are typically about 15 minutes delayed. They are not live MBS coupon prices.",
         "quotes": {"tnx": quote({d: tnx[d] for d in days}, "10-Year Treasury yield (%)"),
                    "mbb": quote({d: mbb[d] for d in days}, "MBS ETF (MBB)"),

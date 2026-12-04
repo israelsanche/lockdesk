@@ -2,10 +2,11 @@ name: Refresh market data
 
 on:
   schedule:
-    # every 15 minutes during U.S. market hours (UTC), weekdays
-    - cron: "*/15 13-21 * * 1-5"
+    # About every 15 minutes during U.S. market hours (UTC), weekdays. Odd minutes on purpose:
+    # GitHub drops or delays scheduled runs that start on busy minutes such as :00 and :15.
+    - cron: "4,19,34,49 13-21 * * 1-5"
     # hourly the rest of the time so the page never goes stale
-    - cron: "7 * * * *"
+    - cron: "23 * * * *"
   workflow_dispatch: {}
 
 permissions:

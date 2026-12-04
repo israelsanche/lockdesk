@@ -140,12 +140,32 @@
   /* ---------------- ROUTER + DATA ---------------- */
   var V = L.views; V.advisor = renderAdvisor; V.locks = renderLocks;
 
+  var checkedAt = null, note = "";
+  function ago(ms) {
+    var m = Math.max(0, Math.round(ms / 60000));
+    return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 2880 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago";
+  }
+  function etStamp(iso) {
+    return new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) + " ET";
+  }
+  function marketLikelyOpen() {
+    var p = {}; new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+    var mins = +p.hour * 60 + +p.minute;
+    return p.weekday !== "Sat" && p.weekday !== "Sun" && mins >= 570 && mins <= 960;
+  }
   function freshLabel() {
-    var d = state.data, f = $("#fresh"), mins = Math.max(0, Math.round((Date.now() - Date.parse(d.generatedAt)) / 60000));
-    var age = mins < 60 ? mins + " min ago" : mins < 2880 ? Math.round(mins / 60) + " h ago" : Math.round(mins / 1440) + " days ago";
-    f.textContent = "Last close " + L.shortDate(d.lastMarketDay) + " · updated " + age;
-    f.classList.toggle("stale", mins > 1440);
-    if (mins > 1440) f.textContent += " · data may be old";
+    var d = state.data, f = $("#fresh"); if (!d) return;
+    var age = Date.now() - Date.parse(d.generatedAt), mins = age / 60000;
+    var stale = marketLikelyOpen() ? mins > 120 : mins > 4320;
+    var lines = [d.quoteTime ? "Quote " + etStamp(d.quoteTime) : "Last close " + L.shortDate(d.lastMarketDay),
+                 "Data fetched " + ago(age)];
+    if (checkedAt) lines.push("Checked " + checkedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" }));
+    if (note) lines.push(note);
+    if (stale) lines.push("Data may be old");
+    f.textContent = "";
+    lines.forEach(function (l, i) { if (i) f.appendChild(document.createElement("br")); f.appendChild(document.createTextNode(l)); });
+    f.classList.toggle("stale", stale);
   }
   function route() {
     if (!state.data) return;
@@ -154,8 +174,32 @@
     [].forEach.call(document.querySelectorAll("#tabs a"), function (a) { if (a.dataset.v === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     V[v]($("#view"));
   }
+  // Read data.json from the site AND straight from GitHub (which skips the site's 10-minute cache);
+  // use whichever copy was fetched most recently.
+  function sources() {
+    var t = Date.now(), list = ["data.json?t=" + t];
+    if (/\.github\.io$/.test(location.hostname)) {
+      var owner = location.hostname.split(".")[0], repo = location.pathname.split("/")[1];
+      if (repo) list.push("https://raw.githubusercontent.com/" + owner + "/" + repo + "/main/docs/data.json?t=" + t);
+    }
+    return list;
+  }
+  function getJson(u) {
+    var ac = new AbortController(), to = setTimeout(function () { ac.abort(); }, 12000);
+    return fetch(u, { cache: "no-store", signal: ac.signal }).then(function (r) {
+      clearTimeout(to); if (!r.ok) throw new Error("HTTP " + r.status); return r.json();
+    });
+  }
+  function fetchLatest() {
+    return Promise.allSettled(sources().map(getJson)).then(function (rs) {
+      var ok = rs.filter(function (r) { return r.status === "fulfilled" && r.value && r.value.quotes; }).map(function (r) { return r.value; });
+      if (!ok.length) throw new Error("could not reach the data files");
+      ok.sort(function (a, b) { return Date.parse(b.generatedAt) - Date.parse(a.generatedAt); });
+      return ok[0];
+    });
+  }
   function load(quiet) {
-    return fetch("data.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function (data) {
+    return fetchLatest().then(function (data) {
       state.data = data; freshLabel();
       if (!quiet) route(); else if (state.view === "today" || state.view === "outlook") route();
     }).catch(function (e) {
@@ -166,6 +210,22 @@
       err.appendChild(b); box.appendChild(err); $("#fresh").textContent = "Offline";
     });
   }
+  function manualRefresh() {
+    var b = $("#rf"); if (!b || b.disabled) return;
+    b.disabled = true; b.textContent = "Refreshing…";
+    var before = state.data ? Date.parse(state.data.generatedAt) : 0;
+    fetchLatest().then(function (data) {
+      var newer = Date.parse(data.generatedAt) > before;
+      state.data = data; checkedAt = new Date();
+      note = newer ? "Updated with newer data" : "Already the newest published data";
+      freshLabel();
+      if (state.view === "locks") drawLocks(); else route();
+    }).catch(function (e) {
+      checkedAt = new Date(); note = "Refresh failed: " + e.message; freshLabel();
+    }).then(function () { b.disabled = false; b.textContent = "Refresh now"; });
+  }
+  $("#rf").addEventListener("click", manualRefresh);
+  setInterval(freshLabel, 30000);
   window.addEventListener("hashchange", function () { route(); window.scrollTo(0, 0); });
   load(false);
   setInterval(function () { load(true); }, 5 * 60 * 1000);
