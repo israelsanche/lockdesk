@@ -163,6 +163,7 @@
     if (d.liveMerged) lines.push("Live quotes · outlook as of " + L.shortDate(d.outlook.asOfDate) + " data");
     if (checkedAt) lines.push("Checked " + checkedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" }));
     if (note) lines.push(note);
+    lines.push(marketLikelyOpen() ? "Auto-refresh: every minute" : "Market closed: auto-refresh paused");
     if (stale) lines.push("Data may be old");
     f.textContent = "";
     lines.forEach(function (l, i) { if (i) f.appendChild(document.createElement("br")); f.appendChild(document.createTextNode(l)); });
@@ -245,6 +246,7 @@
       else if (r.liveNote) note = r.liveNote;
       else note = Date.parse(data.generatedAt) > beforeG ? "Updated with newer data" : "Already the newest published data";
       freshLabel();
+      $("#view").classList.add("noanim");
       if (state.view === "locks") drawLocks(); else route();
     }).catch(function (e) {
       checkedAt = new Date(); note = "Refresh failed: " + e.message; freshLabel();
@@ -252,7 +254,36 @@
   }
   $("#rf").addEventListener("click", manualRefresh);
   setInterval(freshLabel, 30000);
-  window.addEventListener("hashchange", function () { route(); window.scrollTo(0, 0); });
+  window.addEventListener("hashchange", function () { $("#view").classList.remove("noanim"); route(); window.scrollTo(0, 0); });
   load(false);
-  setInterval(function () { load(true); }, 5 * 60 * 1000);
+  // ---- auto-refresh: every minute while the U.S. market is open and this tab is visible;
+  // every 10 minutes otherwise (picks up the scheduled data files). Never redraws while you type or drag.
+  var autoBusy = false;
+  function userIsEditing() { var a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); }
+  function autoRefresh() {
+    if (autoBusy || document.hidden || !state.data) return;
+    autoBusy = true;
+    var beforeQ = state.data.quoteTime, beforeG = Date.parse(state.data.generatedAt);
+    getLatest().then(function (r) {
+      var data = r.data;
+      checkedAt = new Date();
+      var changed = data.quoteTime !== beforeQ || (Date.parse(data.generatedAt) > beforeG && !data.liveMerged);
+      if (Date.parse(data.generatedAt) >= beforeG) state.data = data;
+      note = r.live ? "Auto-refresh on" : (r.liveNote || "Auto-refresh on");
+      freshLabel();
+      if (changed && !userIsEditing()) {
+        if (state.view === "today" || state.view === "outlook") { $("#view").classList.add("noanim"); route(); }
+        else if (state.view === "locks") drawLocks();
+      }
+    }).catch(function () { note = "Auto-refresh could not reach the data"; freshLabel(); })
+      .then(function () { autoBusy = false; });
+  }
+  var lastAuto = 0;
+  setInterval(function () {
+    var gap = marketLikelyOpen() ? 55000 : 600000;
+    if (Date.now() - lastAuto >= gap) { lastAuto = Date.now(); autoRefresh(); }
+  }, 5000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && marketLikelyOpen() && Date.now() - lastAuto > 30000) { lastAuto = Date.now(); autoRefresh(); }
+  });
 })();
