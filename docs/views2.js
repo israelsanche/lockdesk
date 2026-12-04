@@ -174,16 +174,9 @@
     [].forEach.call(document.querySelectorAll("#tabs a"), function (a) { if (a.dataset.v === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     V[v]($("#view"));
   }
-  // Read data.json from the site AND straight from GitHub (which skips the site's 10-minute cache);
-  // use whichever copy was fetched most recently.
-  function sources() {
-    var t = Date.now(), list = ["data.json?t=" + t];
-    if (/\.github\.io$/.test(location.hostname)) {
-      var owner = location.hostname.split(".")[0], repo = location.pathname.split("/")[1];
-      if (repo) list.push("https://raw.githubusercontent.com/" + owner + "/" + repo + "/main/docs/data.json?t=" + t);
-    }
-    return list;
-  }
+  // The ?t= value makes every request unique, so the browser and the site's 10-minute cache
+  // both hand back the newest published data.json.
+  function sources() { return ["data.json?t=" + Date.now()]; }
   function getJson(u) {
     var ac = new AbortController(), to = setTimeout(function () { ac.abort(); }, 12000);
     return fetch(u, { cache: "no-store", signal: ac.signal }).then(function (r) {
