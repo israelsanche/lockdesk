@@ -1,0 +1,10 @@
+{
+  "name": "LockDesk: Mortgage Lock or Float",
+  "short_name": "LockDesk",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F2ECDF",
+  "theme_color": "#F2ECDF",
+  "description": "Free market view and lock or float guidance for mortgage rates."
+}

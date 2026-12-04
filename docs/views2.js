@@ -1,0 +1,172 @@
+/* LockDesk: advisor, locks, router and data loading. */
+(function () {
+  "use strict";
+  var L = window.__LD, E = L.E, el = L.el, $ = L.$, state = L.state, esc = L.esc;
+
+  function stampHTML(v, extra) {
+    return '<div class="stamp tone-' + v.tone + '" role="img" aria-label="Verdict: ' + esc(v.decision) + '">' + esc(v.decision) + '<small>' + esc(extra || "") + '</small></div>';
+  }
+  function num(v) { var n = parseFloat(v); return isFinite(n) && n > 0 ? n : null; }
+
+  /* ---------------- ADVISOR ---------------- */
+  function renderAdvisor(root) {
+    L.resetCleanup();
+    var a = state.adv, today = E.todayStr();
+    root.innerHTML =
+      '<div class="grid g2"><section class="card reveal"><div class="eyebrow">Step 1</div><h2>Tell me about your loan</h2>' +
+      '<form class="f" id="af" autocomplete="off" onsubmit="return false">' +
+      '<label class="fld">Days until closing<input id="a-days" type="number" inputmode="numeric" min="1" max="120" step="1" value="' + a.days + '"></label>' +
+      '<label class="fld">...or pick the closing date<input id="a-date" type="date" min="' + today + '" value="' + E.addDays(today, a.days) + '"></label>' +
+      '<fieldset style="border:0;padding:0;margin:0"><legend class="fld" style="font-weight:600;font-size:.9rem;margin-bottom:5px">How much risk can you accept?</legend><div class="radios" id="a-tol">' +
+      [["cautious", "Lock early"], ["balanced", "Balanced"], ["flexible", "Can float"]].map(function (t) {
+        return '<label><input type="radio" name="tol" value="' + t[0] + '"' + (a.tol === t[0] ? " checked" : "") + '><span>' + t[1] + '</span></label>';
+      }).join("") + '</div></fieldset>' +
+      '<label class="fld">Your quoted rate (%) <span class="h">Optional. Lets me show dollar impact.</span><input id="a-rate" type="number" inputmode="decimal" step="0.125" min="1" max="15" placeholder="e.g. 6.875" value="' + esc(a.rate) + '"></label>' +
+      '<label class="fld">Loan amount ($) <span class="h">Optional.</span><input id="a-loan" type="number" inputmode="numeric" step="1000" min="10000" placeholder="e.g. 400000" value="' + esc(a.loan) + '"></label>' +
+      '</form></section><section class="card reveal" style="animation-delay:.1s" id="ares" aria-live="polite"></section></div>';
+
+    function sync(src) {
+      a.tol = ($("#a-tol input:checked") || {}).value || "balanced";
+      a.rate = $("#a-rate").value; a.loan = $("#a-loan").value;
+      if (src === "date") { var n = E.daysBetween(today, $("#a-date").value || today); if (n >= 1) { a.days = n; $("#a-days").value = n; } }
+      else if (src === "days") { var d = Math.round(+$("#a-days").value); if (d >= 1) { a.days = Math.min(120, d); $("#a-date").value = E.addDays(today, a.days); } }
+      draw();
+    }
+    ["a-days", "a-rate", "a-loan"].forEach(function (id) { $("#" + id).addEventListener("input", function () { sync(id === "a-days" ? "days" : ""); }); });
+    $("#a-date").addEventListener("input", function () { sync("date"); });
+    [].forEach.call(document.querySelectorAll("#a-tol input"), function (r) { r.addEventListener("change", function () { sync(""); }); });
+    draw();
+
+    function draw() {
+      var rate = num(a.rate), loan = num(a.loan);
+      var v = E.advise(state.data, { daysToClose: a.days, tolerance: a.tol, rate: rate, loan: loan });
+      var box = $("#ares"), h = '<div class="eyebrow">Step 2</div><div class="verdict" style="margin-top:8px"><div>' + stampHTML(v, "Closing in " + a.days + " days") + '</div><div><p><strong>' + esc(v.action) + '</strong></p></div></div>';
+      var usedRate = rate || (state.data.pmms && state.data.pmms.rate30);
+      var wk = usedRate && loan ? E.pmt(usedRate + v.weeklyRangeBp / 100, 30, loan) - E.pmt(usedRate, 30, loan) : null;
+      h += '<div class="kv"><div><b>' + v.score + ' / 100</b><span>Lock urgency</span></div>' +
+        '<div><b>±' + v.weeklyRangeBp + ' bp</b><span>Typical weekly swing in the 10-year</span></div>' +
+        '<div><b>' + v.stopLevel.toFixed(2) + '%</b><span>Safety trigger (10-year close)</span></div>' +
+        (v.eighthPayment != null ? '<div><b>$' + Math.round(v.eighthPayment).toLocaleString("en-US") + '/mo</b><span>Cost of each 0.125% rate rise' + (rate ? "" : " (at survey rate)") + '</span></div>' : '') +
+        (wk != null ? '<div><b>$' + Math.round(wk).toLocaleString("en-US") + '/mo</b><span>If a typical weekly swing goes against you</span></div>' : '') + '</div>';
+      h += '<h3 style="margin-top:18px">Why</h3><ul class="reasons">' + v.reasons.map(function (r) { return "<li>" + esc(r) + "</li>"; }).join("") + '</ul>';
+      if (v.upcoming.length) h += '<h3 style="margin-top:16px">Events before you close</h3><ul class="events">' + v.upcoming.slice(0, 6).map(function (e) {
+        return '<li><div class="when">' + esc(L.shortDate(e.date)) + '</div><div><div class="nm">' + esc(e.name) + '</div><div class="sub">' + esc(e.time) + ' ET</div></div><span class="badge ' + e.impact + '">' + (e.impact === "high" ? "High" : "Medium") + '</span></li>';
+      }).join("") + '</ul>';
+      h += '<p class="note" style="margin-top:14px">Mortgage rates usually follow the 10-year yield but not one for one, and your lender may reprice at different times of day. Ask your loan officer how they price and what a lock costs.</p>';
+      box.innerHTML = h;
+    }
+  }
+
+  /* ---------------- LOCKS ---------------- */
+  var KEY = "ld.locks.v1", locks = [];
+  function saveLocks() { return L.store.set(KEY, locks); }
+  function ics(lk) {
+    var stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+    function d8(s) { return s.replace(/-/g, ""); }
+    function ev(uid, date, title, desc, alarmDays) {
+      var end = E.addDays(date, 1);
+      return ["BEGIN:VEVENT", "UID:" + uid + "@lockdesk", "DTSTAMP:" + stamp, "DTSTART;VALUE=DATE:" + d8(date), "DTEND;VALUE=DATE:" + d8(end),
+        "SUMMARY:" + title, "DESCRIPTION:" + desc, "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + title, "TRIGGER:-PT" + (alarmDays * 24) + "H", "END:VALARM", "END:VEVENT"].join("\r\n");
+    }
+    var name = String(lk.label).replace(/[\r\n,;]/g, " ");
+    return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//LockDesk//EN",
+      ev(lk.id + "-a", E.addDays(lk.expiry, -5), "Rate lock expires in 5 days: " + name, "Check closing timeline and ask about an extension.", 0),
+      ev(lk.id + "-b", lk.expiry, "Rate lock EXPIRES today: " + name, "Confirm closing or extension with your loan officer.", 0),
+      "END:VCALENDAR"].join("\r\n");
+  }
+  function download(name, text, type) {
+    var a = el("a", { href: URL.createObjectURL(new Blob([text], { type: type })), download: name });
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function renderLocks(root) {
+    L.resetCleanup();
+    var today = E.todayStr();
+    root.innerHTML =
+      '<div class="grid g2"><section class="card reveal"><div class="eyebrow">Track</div><h2>My locks</h2><div id="ll"><p class="empty">Loading…</p></div></section>' +
+      '<section class="card reveal flat" style="animation-delay:.1s"><h2>Add a lock</h2>' +
+      '<form class="f" id="lf" onsubmit="return false" autocomplete="off">' +
+      '<label class="fld">Name<input id="l-name" type="text" maxlength="40" placeholder="e.g. 12 Oak Street purchase"></label>' +
+      '<label class="fld">Locked rate (%)<input id="l-rate" type="number" step="0.125" min="1" max="15" inputmode="decimal"></label>' +
+      '<label class="fld">Loan amount ($) <span class="h">Optional</span><input id="l-loan" type="number" step="1000" min="0" inputmode="numeric"></label>' +
+      '<label class="fld">Lock date<input id="l-lock" type="date" value="' + today + '"></label>' +
+      '<label class="fld">Lock expires<input id="l-exp" type="date" value="' + E.addDays(today, 30) + '"></label>' +
+      '<label class="fld">Expected closing<input id="l-close" type="date" value="' + E.addDays(today, 25) + '"></label>' +
+      '<p class="note" id="l-err" role="alert" style="color:var(--up);min-height:1.2em"></p>' +
+      '<button class="btn" type="submit" id="l-add">Add lock</button></form>' +
+      '<p class="note" style="margin-top:10px">Saved on this device only. Use the calendar button on a lock to add expiry reminders to iPhone or Mac Calendar.</p></section></div>';
+    $("#l-add").addEventListener("click", function () {
+      var name = $("#l-name").value.trim(), rate = num($("#l-rate").value), loc = $("#l-lock").value, exp = $("#l-exp").value, cl = $("#l-close").value, err = $("#l-err");
+      if (!name) { err.textContent = "Give the lock a name."; return; }
+      if (!rate) { err.textContent = "Enter the locked rate."; return; }
+      if (!loc || !exp || !cl) { err.textContent = "Fill in all three dates."; return; }
+      if (exp < loc) { err.textContent = "The expiry date is before the lock date."; return; }
+      err.textContent = "";
+      locks.push({ id: "l" + Date.now(), label: name, rate: rate, loan: num($("#l-loan").value), lockDate: loc, expiry: exp, closing: cl });
+      saveLocks().then(drawLocks); $("#l-name").value = "";
+    });
+    L.store.get(KEY).then(function (v) { locks = Array.isArray(v) ? v : []; drawLocks(); });
+  }
+  function drawLocks() {
+    var host = $("#ll"); if (!host) return;
+    host.innerHTML = "";
+    if (!locks.length) { host.appendChild(el("p", { "class": "empty", text: "No locks yet. Add one to see days left, expiry warnings and how the market has moved since you locked." })); return; }
+    var today = E.todayStr(), h = state.data.history;
+    locks.slice().sort(function (a, b) { return a.expiry < b.expiry ? -1 : 1; }).forEach(function (lk) {
+      var dExp = E.daysBetween(today, lk.expiry), pill, cls;
+      if (dExp < 0) { pill = "Expired " + (-dExp) + " day" + (dExp === -1 ? "" : "s") + " ago"; cls = "bad"; }
+      else if (lk.closing > lk.expiry) { pill = "Closing is after expiry: extension likely"; cls = "bad"; }
+      else if (dExp <= 5) { pill = dExp + " day" + (dExp === 1 ? "" : "s") + " left: expiring soon"; cls = "warn"; }
+      else { pill = dExp + " days left"; cls = "ok"; }
+      var idx = -1; for (var i = 0; i < h.dates.length; i++) if (h.dates[i] <= lk.lockDate) idx = i;
+      var since = "";
+      if (idx >= 0 && lk.lockDate >= h.dates[0]) {
+        var dlt = (h.tnx[h.tnx.length - 1] - h.tnx[idx]) * 100;
+        since = Math.abs(dlt) < 1 ? "The 10-year yield is about where it was when you locked." :
+          dlt > 0 ? "The 10-year yield is " + dlt.toFixed(0) + " bp higher than when you locked: your lock is protecting you." : "The 10-year yield is " + (-dlt).toFixed(0) + " bp lower than when you locked: the market has improved since, but a lock is a commitment.";
+      }
+      var row = el("div", { "class": "lock" }, [
+        el("div", { "class": "row" }, [el("strong", { text: lk.label }), el("span", { "class": "pill " + cls, text: pill })]),
+        el("div", { "class": "note", text: lk.rate.toFixed(3).replace(/0$/, "") + "%" + (lk.loan ? " on $" + Math.round(lk.loan).toLocaleString("en-US") : "") + " · locked " + L.shortDate(lk.lockDate) + " · expires " + L.shortDate(lk.expiry) + " · closing " + L.shortDate(lk.closing) })]);
+      if (since) row.appendChild(el("div", { "class": "note", text: since + " (10-year is a proxy, not your lender's pricing.)" }));
+      var acts = el("div", { "class": "actions" });
+      var cal = el("button", { "class": "btn alt sm", type: "button", text: "Add reminders to Calendar" });
+      cal.addEventListener("click", function () { download("lock-" + lk.id + ".ics", ics(lk), "text/calendar"); });
+      var rm = el("button", { "class": "btn alt sm", type: "button", text: "Remove" });
+      rm.addEventListener("click", function () { if (confirm("Remove \"" + lk.label + "\"?")) { locks = locks.filter(function (x) { return x.id !== lk.id; }); saveLocks().then(drawLocks); } });
+      acts.appendChild(cal); acts.appendChild(rm); row.appendChild(acts); host.appendChild(row);
+    });
+  }
+
+  /* ---------------- ROUTER + DATA ---------------- */
+  var V = L.views; V.advisor = renderAdvisor; V.locks = renderLocks;
+
+  function freshLabel() {
+    var d = state.data, f = $("#fresh"), mins = Math.max(0, Math.round((Date.now() - Date.parse(d.generatedAt)) / 60000));
+    var age = mins < 60 ? mins + " min ago" : mins < 2880 ? Math.round(mins / 60) + " h ago" : Math.round(mins / 1440) + " days ago";
+    f.textContent = "Last close " + L.shortDate(d.lastMarketDay) + " · updated " + age;
+    f.classList.toggle("stale", mins > 1440);
+    if (mins > 1440) f.textContent += " · data may be old";
+  }
+  function route() {
+    if (!state.data) return;
+    var v = (location.hash.replace(/^#\/?/, "") || "today").split("?")[0]; if (!V[v]) v = "today";
+    state.view = v;
+    [].forEach.call(document.querySelectorAll("#tabs a"), function (a) { if (a.dataset.v === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    V[v]($("#view"));
+  }
+  function load(quiet) {
+    return fetch("data.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function (data) {
+      state.data = data; freshLabel();
+      if (!quiet) route(); else if (state.view === "today" || state.view === "outlook") route();
+    }).catch(function (e) {
+      if (quiet) return;
+      var box = $("#view"); box.innerHTML = "";
+      var err = el("div", { "class": "error", role: "alert" }, [el("p", { text: "Could not load market data (" + e.message + ")." })]);
+      var b = el("button", { "class": "btn", type: "button", text: "Try again" }); b.addEventListener("click", function () { box.innerHTML = '<div class="loading">Loading market data…</div>'; load(false); });
+      err.appendChild(b); box.appendChild(err); $("#fresh").textContent = "Offline";
+    });
+  }
+  window.addEventListener("hashchange", function () { route(); window.scrollTo(0, 0); });
+  load(false);
+  setInterval(function () { load(true); }, 5 * 60 * 1000);
+})();

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LockDesk: Mortgage Lock or Float</title>
+<meta name="description" content="Free market view, trend outlook and lock or float guidance for mortgage rates.">
+<meta name="theme-color" content="#F2ECDF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121A16" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LockDesk">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231A241F'/%3E%3Cpath d='M18 30v-6a14 14 0 0 1 28 0v6h3v22H15V30zm8 0h12v-6a6 6 0 0 0-12 0z' fill='%23F2ECDF'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/fraunces@5/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/instrument-sans@5/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/500.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <a class="brand" href="#/today" aria-label="LockDesk home">
+      <svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true"><rect width="64" height="64" rx="14" fill="currentColor"/><path d="M18 30v-6a14 14 0 0 1 28 0v6h3v22H15V30zm8 0h12v-6a6 6 0 0 0-12 0z" fill="var(--bg)"/></svg>
+      <span>Lock<em>Desk</em></span>
+    </a>
+    <nav class="tabs" id="tabs" aria-label="Sections">
+      <a href="#/today" data-v="today"><i>01</i><b>Today</b></a>
+      <a href="#/advisor" data-v="advisor"><i>02</i><b>Advisor</b></a>
+      <a href="#/outlook" data-v="outlook"><i>03</i><b>Outlook</b></a>
+      <a href="#/locks" data-v="locks"><i>04</i><b>My Locks</b></a>
+    </nav>
+    <div class="fresh" id="fresh" role="status">Loading market data…</div>
+  </header>
+  <main id="view" tabindex="-1"><div class="loading">Loading market data…</div></main>
+  <footer class="disclaimer">
+    <p><strong>Not financial advice.</strong> LockDesk is a free decision aid built on delayed public data (about 15 minutes) and a simple trend reading. It is not live lender pricing, it does not know your lender's rate sheet, and short-term rate moves cannot be predicted reliably. Confirm any lock decision with your loan officer.</p>
+  </footer>
+</div>
+<noscript><p style="padding:1rem">LockDesk needs JavaScript to show market data.</p></noscript>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+<script src="views.js"></script>
+<script src="views2.js"></script>
+</body>
+</html>
