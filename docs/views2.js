@@ -160,6 +160,7 @@
     var stale = marketLikelyOpen() ? mins > 120 : mins > 4320;
     var lines = [d.quoteTime ? "Quote " + etStamp(d.quoteTime) : "Last close " + L.shortDate(d.lastMarketDay),
                  "Data fetched " + ago(age)];
+    if (d.liveMerged) lines.push("Live quotes · outlook as of " + L.shortDate(d.outlook.asOfDate) + " data");
     if (checkedAt) lines.push("Checked " + checkedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" }));
     if (note) lines.push(note);
     if (stale) lines.push("Data may be old");
@@ -191,8 +192,37 @@
       return ok[0];
     });
   }
+  // ---- live quotes (optional): a small function that fetches fresh prices on request
+  function liveUrl() { return String(window.LOCKDESK_LIVE_URL || "").trim(); }
+  function mergeLive(base, live) {
+    var d = JSON.parse(JSON.stringify(base));
+    Object.keys(live.quotes).forEach(function (k) { d.quotes[k] = live.quotes[k]; });
+    if (live.intraday) ["tnx", "mbb"].forEach(function (k) { if (live.intraday[k] && live.intraday[k].length) d.intraday[k] = live.intraday[k]; });
+    d.quoteTime = live.quoteTime; d.generatedAt = live.generatedAt; d.liveMerged = true;
+    var h = d.history, n = h.dates.length, day = E.todayStr(new Date(live.quoteTime));
+    var vm = live.quotes.vmbs ? live.quotes.vmbs.price : h.vmbs[n - 1];
+    if (day > h.dates[n - 1]) { h.dates.push(day); h.tnx.push(live.quotes.tnx.price); h.mbb.push(live.quotes.mbb.price); h.vmbs.push(vm); }
+    else if (day === h.dates[n - 1]) { h.tnx[n - 1] = live.quotes.tnx.price; h.mbb[n - 1] = live.quotes.mbb.price; h.vmbs[n - 1] = vm; }
+    d.lastMarketDay = h.dates[h.dates.length - 1];
+    return d;
+  }
+  // Published data and (if configured) live quotes together. The outlook always comes from the published file.
+  function getLatest() {
+    var u = liveUrl();
+    return Promise.allSettled([fetchLatest(), u ? getJson(u) : Promise.reject(new Error("not configured"))]).then(function (rs) {
+      var pub = rs[0].status === "fulfilled" ? rs[0].value : state.data, live = rs[1].status === "fulfilled" ? rs[1].value : null;
+      if (!pub) throw rs[0].reason;
+      var out = { data: pub, live: false, liveNote: "" };
+      if (!u) return out;
+      if (!live || !live.quotes || !live.quotes.tnx || !live.quotes.mbb) { out.liveNote = "Live feed unavailable; showing published data"; return out; }
+      if (pub.quoteTime && Date.parse(live.quoteTime) < Date.parse(pub.quoteTime)) { out.liveNote = "Live feed had nothing newer than the published data"; return out; }
+      out.data = mergeLive(pub, live); out.live = true; return out;
+    });
+  }
   function load(quiet) {
-    return fetchLatest().then(function (data) {
+    return getLatest().then(function (r) {
+      var data = r.data;
+      if (quiet && state.data && Date.parse(state.data.generatedAt) > Date.parse(data.generatedAt)) return;
       state.data = data; freshLabel();
       if (!quiet) route(); else if (state.view === "today" || state.view === "outlook") route();
     }).catch(function (e) {
@@ -206,11 +236,14 @@
   function manualRefresh() {
     var b = $("#rf"); if (!b || b.disabled) return;
     b.disabled = true; b.textContent = "Refreshing…";
-    var before = state.data ? Date.parse(state.data.generatedAt) : 0;
-    fetchLatest().then(function (data) {
-      var newer = Date.parse(data.generatedAt) > before;
-      state.data = data; checkedAt = new Date();
-      note = newer ? "Updated with newer data" : "Already the newest published data";
+    var beforeG = state.data ? Date.parse(state.data.generatedAt) : 0, beforeQ = state.data ? state.data.quoteTime : null;
+    getLatest().then(function (r) {
+      var data = r.data;
+      if (Date.parse(data.generatedAt) >= beforeG) state.data = data; else data = state.data;
+      checkedAt = new Date();
+      if (r.live) note = data.quoteTime !== beforeQ ? "Live quotes updated" : "Live quotes checked: no newer trades yet";
+      else if (r.liveNote) note = r.liveNote;
+      else note = Date.parse(data.generatedAt) > beforeG ? "Updated with newer data" : "Already the newest published data";
       freshLabel();
       if (state.view === "locks") drawLocks(); else route();
     }).catch(function (e) {

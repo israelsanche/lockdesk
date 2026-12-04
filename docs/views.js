@@ -127,7 +127,7 @@
       : "In testing, this method did not beat simply guessing the more common direction. That is normal: short-term rate moves are mostly unpredictable. Treat the reading below as context, not a forecast.";
 
     root.innerHTML =
-      '<section class="card reveal"><div class="eyebrow">Trend outlook · as of ' + esc(L.shortDate(o.asOfDate)) + ' close</div>' +
+      '<section class="card reveal"><div class="eyebrow">Trend outlook · as of ' + esc(L.shortDate(o.asOfDate)) + ' data</div>' +
       '<h1 style="margin:6px 0 4px">' + esc(o.bucketName) + '</h1>' +
       '<p style="margin:0">Chance the 10-year yield is <strong>higher</strong> than today after:</p>' + rows +
       '<p class="note">Based on how often yields were higher after days that looked like today (' + o.horizons["5"].samples + ' similar days for 5 days ahead). The bar line at the middle is 50%, a coin flip. A typical 1-sigma move is about ±' + o.horizons["1"].rangeBp + ' bp in a day and ±' + o.horizons["5"].rangeBp + ' bp in a week.</p></section>' +
